@@ -17,6 +17,24 @@ import JSZip from 'jszip'
 
 const STORAGE_KEY = 'jet-pipelines'
 
+type BatchMode = 'each' | 'together'
+
+interface BatchItem {
+  name: string
+  result?: Blob | Blob[]
+  error?: string
+  previewUrl?: string
+}
+
+function extFor(blob: Blob): string {
+  const t = blob.type
+  return t.includes('gif') ? 'gif' : t.includes('jpeg') ? 'jpg' : t.includes('webp') ? 'webp' : 'png'
+}
+
+function baseName(name: string): string {
+  return name.replace(/\.[^.]+$/, '') || 'file'
+}
+
 const STEP_ICONS: Record<string, typeof Grid3X3> = {
   '3d-spritesheet': Box,
   decompile: Grid3X3,
@@ -44,7 +62,11 @@ function savePipelines(pipelines: SavedPipeline[]) {
 export function PipelinePage() {
   const [view, setView] = useState<'presets' | 'builder'>('presets')
   const [steps, setSteps] = useState<PipelineStep[]>([])
-  const [inputFile, setInputFile] = useState<File | null>(null)
+  const [inputFiles, setInputFiles] = useState<File[]>([])
+  const inputFile = inputFiles[0] ?? null
+  const [batchMode, setBatchMode] = useState<BatchMode>('each')
+  const [batchItems, setBatchItems] = useState<BatchItem[] | null>(null)
+  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null)
   const [running, setRunning] = useState(false)
   const [finalResult, setFinalResult] = useState<Blob | Blob[] | null>(null)
   const [finalPreviewUrl, setFinalPreviewUrl] = useState<string | null>(null)
@@ -139,75 +161,104 @@ export function PipelinePage() {
     )
   }
 
+  // With several files run "together", the pipeline starts from a list of images
+  const initialType = inputFiles.length > 1 && batchMode === 'together' ? 'blob[]' as const : 'blob' as const
+
   const getOutputTypeAt = (index: number) => {
-    if (index < 0) return 'blob' as const
+    if (index < 0) return initialType
     return TOOL_DEFS[steps[index].type].outputType
   }
 
   const getLastOutputType = () => {
-    if (steps.length === 0) return 'blob' as const
+    if (steps.length === 0) return initialType
     return TOOL_DEFS[steps[steps.length - 1].type].outputType
   }
 
-  const handleRun = useCallback(async () => {
-    const is3DFirst = steps[0]?.type === '3d-spritesheet'
-    if ((!inputFile && !is3DFirst) || steps.length === 0) return
-    setRunning(true)
+  const resetRun = () => {
     setFinalResult(null)
     if (finalPreviewUrl) URL.revokeObjectURL(finalPreviewUrl)
     setFinalPreviewUrl(null)
-
-    // Reset all step statuses
+    setBatchItems(null)
+    setProgress(null)
     setSteps((prev) => prev.map((s) => ({ ...s, status: 'idle' as const, error: undefined, previewUrl: undefined })))
-
-    // Clean old preview URLs
     previewUrlsRef.current.forEach((u) => URL.revokeObjectURL(u))
     previewUrlsRef.current = []
+  }
 
-    // For 3D spritesheet as first step, we don't need a file input — the model file is in the step config
-    const inputBlob = is3DFirst
-      ? new Blob([]) // dummy blob, the 3D function reads config.modelFile
-      : new Blob([await inputFile!.arrayBuffer()], { type: inputFile!.type })
-
-    await executePipeline(
+  /** Run the pipeline once; resolves with the last step's result (or null on error) */
+  const runOnce = (input: Blob | Blob[]) => {
+    let last: Blob | Blob[] | null = null
+    let failed: string | null = null
+    return executePipeline(
       steps,
-      inputBlob,
+      input,
       (index) => {
-        setSteps((prev) =>
-          prev.map((s, i) => (i === index ? { ...s, status: 'running' } : s))
-        )
+        setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, status: 'running', error: undefined } : s)))
       },
       (index, result) => {
-        // Generate preview for single blob results
         let previewUrl: string | undefined
         if (result instanceof Blob) {
           previewUrl = URL.createObjectURL(result)
           previewUrlsRef.current.push(previewUrl)
         }
-        setSteps((prev) =>
-          prev.map((s, i) =>
-            i === index ? { ...s, status: 'done', result, previewUrl } : s
-          )
-        )
-
-        // If this is the last step, set final result
-        if (index === steps.length - 1) {
-          setFinalResult(result)
-          if (result instanceof Blob) {
-            const url = URL.createObjectURL(result)
-            setFinalPreviewUrl(url)
-          }
-        }
+        setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, status: 'done', result, previewUrl } : s)))
+        if (index === steps.length - 1) last = result
       },
       (index, error) => {
-        setSteps((prev) =>
-          prev.map((s, i) => (i === index ? { ...s, status: 'error', error } : s))
-        )
+        failed = error
+        setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, status: 'error', error } : s)))
+      },
+    ).then(() => ({ result: last as Blob | Blob[] | null, error: failed as string | null }))
+  }
+
+  const handleRun = useCallback(async () => {
+    const is3DFirst = steps[0]?.type === '3d-spritesheet'
+    if ((!inputFiles.length && !is3DFirst) || steps.length === 0) return
+    setRunning(true)
+    resetRun()
+
+    const toBlob = async (f: File) => new Blob([await f.arrayBuffer()], { type: f.type })
+
+    if (is3DFirst || inputFiles.length === 1 || batchMode === 'together') {
+      // Single run: one file, the 3D model, or every file passed as one list of frames
+      const input: Blob | Blob[] = is3DFirst
+        ? new Blob([]) // dummy blob, the 3D function reads config.modelFile
+        : inputFiles.length === 1
+          ? await toBlob(inputFiles[0])
+          : await Promise.all(inputFiles.map(toBlob))
+      const { result } = await runOnce(input)
+      if (result) {
+        setFinalResult(result)
+        if (result instanceof Blob) setFinalPreviewUrl(URL.createObjectURL(result))
       }
-    )
+    } else {
+      // Bulk: run the whole pipeline on each file separately
+      const items: BatchItem[] = []
+      for (let k = 0; k < inputFiles.length; k++) {
+        const file = inputFiles[k]
+        setProgress({ current: k + 1, total: inputFiles.length })
+        setSteps((prev) => prev.map((s) => ({ ...s, status: 'idle' as const, error: undefined })))
+        const { result, error } = await runOnce(await toBlob(file))
+        const item: BatchItem = { name: file.name }
+        if (result) {
+          item.result = result
+          const first = result instanceof Blob ? result : result[0]
+          if (first && first.type.startsWith('image/')) {
+            item.previewUrl = URL.createObjectURL(first)
+            previewUrlsRef.current.push(item.previewUrl)
+          }
+        } else {
+          item.error = error ?? 'Failed'
+        }
+        items.push(item)
+        setBatchItems([...items])
+      }
+      setProgress(null)
+    }
 
     setRunning(false)
-  }, [inputFile, steps, finalPreviewUrl])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inputFiles, steps, finalPreviewUrl, batchMode])
 
   const handleDownload = async () => {
     if (!finalResult) return
@@ -225,11 +276,39 @@ export function PipelinePage() {
     }
   }
 
+  const handleBatchDownload = async () => {
+    if (!batchItems) return
+    const zip = new JSZip()
+    const used = new Set<string>()
+    const unique = (n: string) => {
+      let name = n, k = 2
+      while (used.has(name)) name = `${n}_${k++}`
+      used.add(name)
+      return name
+    }
+    for (const item of batchItems) {
+      if (!item.result) continue
+      const base = unique(baseName(item.name))
+      if (item.result instanceof Blob) {
+        zip.file(`${base}.${extFor(item.result)}`, await item.result.arrayBuffer())
+      } else {
+        for (let i = 0; i < item.result.length; i++) {
+          zip.file(`${base}/frame_${String(i).padStart(3, '0')}.${extFor(item.result[i])}`, await item.result[i].arrayBuffer())
+        }
+      }
+    }
+    downloadBlob(await zip.generateAsync({ type: 'blob' }), 'pipeline_batch.zip')
+  }
+
   const handleInputFiles = (files: File[]) => {
-    setInputFile(files[0])
-    setFinalResult(null)
-    setFinalPreviewUrl(null)
-    setSteps((prev) => prev.map((s) => ({ ...s, status: 'idle' as const, error: undefined, previewUrl: undefined })))
+    // Dropping more files adds them to the list (bulk processing)
+    setInputFiles((prev) => [...prev, ...files])
+    resetRun()
+  }
+
+  const removeInputFile = (idx: number) => {
+    setInputFiles((prev) => prev.filter((_, i) => i !== idx))
+    resetRun()
   }
 
   return (
@@ -313,8 +392,9 @@ export function PipelinePage() {
             <FileDropzone
               onFiles={handleInputFiles}
               accept="image/*"
-              label="Drop your input file here"
-              description="The starting image for the pipeline"
+              multiple
+              label="Drop your input files here"
+              description="One image, or many to process them all in bulk"
             />
           ) : !inputFile ? (
             <div className="border-2 border-dashed border-zinc-200 rounded-xl p-4 text-center">
@@ -339,12 +419,45 @@ export function PipelinePage() {
             </div>
           ) : null}
 
-          {inputFile && (
-            <div className="bg-white border border-zinc-200 rounded-lg px-4 py-2 flex items-center justify-between">
-              <p className="text-sm text-zinc-700">{inputFile.name} <span className="text-xs text-zinc-400">({(inputFile.size / 1024).toFixed(1)} KB)</span></p>
-              <button onClick={() => { setInputFile(null); setFinalResult(null) }} className="text-zinc-300 hover:text-zinc-600">
-                <X size={14} />
-              </button>
+          {inputFiles.length > 0 && (
+            <div className="bg-white border border-zinc-200 rounded-lg p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium text-zinc-600">
+                  {inputFiles.length} input file{inputFiles.length !== 1 ? 's' : ''}
+                  <span className="text-zinc-400"> ({(inputFiles.reduce((a, f) => a + f.size, 0) / 1024).toFixed(1)} KB)</span>
+                </p>
+                <button onClick={() => { setInputFiles([]); resetRun() }} disabled={running}
+                  className="text-[11px] text-red-500 hover:text-red-700 flex items-center gap-1 disabled:opacity-50">
+                  <Trash2 size={11} /> Clear all
+                </button>
+              </div>
+              <div className="max-h-36 overflow-y-auto space-y-0.5">
+                {inputFiles.map((f, i) => (
+                  <div key={`${f.name}-${i}`} className="flex items-center justify-between text-sm px-1 py-0.5 rounded hover:bg-zinc-50">
+                    <span className="text-zinc-700 truncate">{f.name} <span className="text-xs text-zinc-400">({(f.size / 1024).toFixed(1)} KB)</span></span>
+                    <button onClick={() => removeInputFile(i)} disabled={running} className="text-zinc-300 hover:text-zinc-600 shrink-0">
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {inputFiles.length > 1 && steps[0]?.type !== '3d-spritesheet' && (
+                <div className="flex items-center gap-2 pt-1 border-t border-zinc-100">
+                  <span className="text-[11px] text-zinc-500">Run as</span>
+                  <div className="flex rounded-lg border border-zinc-200 overflow-hidden">
+                    {([
+                      ['each', 'Each file separately'],
+                      ['together', 'All together (as frames)'],
+                    ] as const).map(([m, label]) => (
+                      <button key={m} onClick={() => { setBatchMode(m); resetRun() }} disabled={running}
+                        className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          batchMode === m ? 'bg-blue-600 text-white' : 'bg-white text-zinc-500 hover:bg-zinc-50'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -358,7 +471,7 @@ export function PipelinePage() {
                   <div key={step.id}>
                     {/* Insert-before button */}
                     <InsertStepButton
-                      outputType={index === 0 ? 'blob' : getOutputTypeAt(index - 1)}
+                      outputType={getOutputTypeAt(index - 1)}
                       onAdd={(type) => addStep(type, index)}
                       disabled={running}
                     />
@@ -502,9 +615,10 @@ export function PipelinePage() {
             <div className="flex items-center gap-2 flex-wrap">
               <Button onClick={handleRun} disabled={running || (!inputFile && steps[0]?.type !== '3d-spritesheet')}>
                 {running ? (
-                  <><Loader2 size={16} className="animate-spin" /> Running...</>
+                  <><Loader2 size={16} className="animate-spin" /> {progress ? `Running ${progress.current}/${progress.total}...` : 'Running...'}</>
                 ) : (
-                  <><Play size={16} /> Run Pipeline</>
+                  <><Play size={16} /> {inputFiles.length > 1 && batchMode === 'each' && steps[0]?.type !== '3d-spritesheet'
+                    ? `Run on ${inputFiles.length} files` : 'Run Pipeline'}</>
                 )}
               </Button>
 
@@ -530,9 +644,43 @@ export function PipelinePage() {
                 </div>
               )}
 
-              <Button variant="secondary" size="sm" onClick={() => { setSteps([]); setFinalResult(null) }}>
+              <Button variant="secondary" size="sm" onClick={() => { resetRun(); setSteps([]) }}>
                 <Trash2 size={14} /> Clear
               </Button>
+            </div>
+          )}
+
+          {/* Bulk results */}
+          {batchItems && (
+            <div className="bg-green-50 border border-green-200 rounded-lg p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-green-700">
+                    {running ? `Processing ${batchItems.length}/${inputFiles.length}...` : 'Bulk run complete!'}
+                  </p>
+                  <p className="text-xs text-green-600">
+                    {batchItems.filter((b) => b.result).length} succeeded
+                    {batchItems.some((b) => b.error) && <span className="text-red-600"> · {batchItems.filter((b) => b.error).length} failed</span>}
+                  </p>
+                </div>
+                <Button onClick={handleBatchDownload} size="sm" disabled={running || !batchItems.some((b) => b.result)}>
+                  <Download size={14} /> Download ZIP
+                </Button>
+              </div>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 max-h-80 overflow-y-auto">
+                {batchItems.map((b, i) => (
+                  <div key={i} className={`bg-white rounded border p-1 ${b.error ? 'border-red-200' : 'border-green-100'}`} title={b.error ?? b.name}>
+                    <div className="h-20 flex items-center justify-center overflow-hidden">
+                      {b.previewUrl
+                        ? <img src={b.previewUrl} alt={b.name} className="max-h-20 max-w-full" style={{ imageRendering: 'pixelated' }} />
+                        : <AlertCircle size={16} className={b.error ? 'text-red-400' : 'text-zinc-300'} />}
+                    </div>
+                    <p className="text-[10px] text-zinc-600 truncate mt-1">{b.name}</p>
+                    {Array.isArray(b.result) && <p className="text-[9px] text-zinc-400">{b.result.length} files</p>}
+                    {b.error && <p className="text-[9px] text-red-500 truncate">{b.error}</p>}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
