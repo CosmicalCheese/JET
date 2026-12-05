@@ -13,7 +13,6 @@ import {
   Type,
   Layers,
   LayoutGrid,
-  Map,
   Dice5,
   Table2,
   Workflow,
@@ -100,10 +99,9 @@ const sections: { title: string; description: string; tools: ToolCard[] }[] = [
   },
   {
     title: 'World',
-    description: 'Generate maps, tilesets, and levels',
+    description: 'Generate tilesets and levels',
     tools: [
       { path: '/tileset-generator', label: 'Tileset Generator', description: 'Arrange tiles into tilesets with metadata', icon: LayoutGrid, color: 'sky' },
-      { path: '/map-generator', label: 'Map Generator', description: 'Procedural dungeon & overworld maps', icon: Map, color: 'indigo' },
       { path: '/level-editor', label: 'Level Editor', description: 'Design and edit game levels visually', icon: MapPinned, color: 'blue' },
     ],
   },

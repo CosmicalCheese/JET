@@ -36,13 +36,13 @@ JET is a collection of browser-based tools built for game developers, pixel arti
 |------|-------------|
 | **Image Upscaler** | High-quality photo/illustration upscaling with Lanczos, bicubic, noise reduction, and sharpening (inspired by [waifu2x](https://github.com/nagadomi/waifu2x)) |
 | **Pixel Upscaler** | Smart pixel art upscaling with EPX/Scale2x, xBR, and nearest-neighbor algorithms |
-| **Image to Pixel Art** | Convert any image into pixel art with color quantization, dithering, and pixel outlines |
+| **Image to Pixel Art** | Convert any image into pixel art with color quantization, dithering, and pixel outlines. **Pixel Perfect** mode repairs AI-generated or blurry pixel art by detecting its real pixel grid |
 | **Color Tools** | Unified color workspace with tabs for palette extraction, image dithering (Floyd-Steinberg, Atkinson, Sierra, ordered), and palette editing/swapping with built-in presets (PICO-8, Game Boy, NES, Endesga 32, CGA) |
 
 ### Sprites
 | Tool | Description |
 |------|-------------|
-| **Sprite Compiler** | Compile individual frames into spritesheets, decompile sheets into frames with row/column filtering, and draw hitbox/collision shapes with JSON export |
+| **Sprite Compiler** | Compile individual frames into spritesheets, decompile sheets into frames with row/column filtering, replace or reorder frames in an existing sheet, and draw hitbox/collision shapes with JSON export |
 | **Sprite to GIF** | Convert spritesheets directly to animated GIFs with ping-pong support |
 | **Sprite Recolor** | Swap and replace colors in sprites with per-channel tolerance |
 | **3D Spritesheet** | Load FBX/GLB models (Mixamo-compatible), capture from multiple angles with RPG/platformer presets, configurable background and animation selection |
@@ -59,7 +59,6 @@ JET is a collection of browser-based tools built for game developers, pixel arti
 | Tool | Description |
 |------|-------------|
 | **Tileset Generator** | Arrange tile images into tilesets with metadata |
-| **Map Generator** | Procedural dungeon and overworld map generation with Godot/Unity JSON export |
 | **Level Editor** | Tile-based level painting with multiple layers, paint/erase/fill tools, and JSON + PNG export |
 
 ### Math

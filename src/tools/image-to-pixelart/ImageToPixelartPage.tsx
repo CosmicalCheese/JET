@@ -9,9 +9,10 @@ import { decodeGifFrames, type GifFrame } from '../../lib/gif-decoder'
 import { encodeGif } from '../../lib/gif-encoder'
 import { cn } from '../../lib/utils'
 import { PALETTE_PRESETS } from '../palette-editor/presets'
+import { restorePixelArt, DEFAULT_RESTORE_OPTIONS, type RestoreOptions, type RestoreResult } from './pixel-restore'
 import { runPixelPipeline, DEFAULT_OPTIONS, type PipelineOptions, type DitherMode, type ScaleAlgorithm, type CollisionMode, type CollisionData } from './pixel-pipeline'
 
-type PageTab = 'basic' | 'advanced'
+type PageTab = 'basic' | 'advanced' | 'perfect'
 
 export function ImageToPixelartPage() {
   // Auto-switch to advanced if imported from another tool
@@ -26,34 +27,232 @@ export function ImageToPixelartPage() {
         <p className="text-sm text-zinc-500 mt-2">
           {tab === 'basic'
             ? 'Convert any image into pixel art with adjustable resolution and colors'
-            : 'Advanced PixelOver-inspired pipeline with CIELab matching, dithering, scaling, and edge detection'}
+            : tab === 'advanced'
+            ? 'Advanced PixelOver-inspired pipeline with CIELab matching, dithering, scaling, and edge detection'
+            : 'Fix AI-generated, blurry or irregular pixel art: detects the real pixel grid and snaps every pixel to a clean, perfect grid'}
         </p>
       </div>
 
       {/* Tab toggle */}
       <div className="flex rounded-lg border border-zinc-200 overflow-hidden w-fit">
-        <button
-          onClick={() => setTab('basic')}
-          className={cn(
-            'px-4 py-2 text-sm font-medium transition-colors',
-            tab === 'basic' ? 'bg-zinc-800 text-white' : 'bg-white text-zinc-500 hover:bg-zinc-50'
-          )}
-        >
-          Basic
-        </button>
-        <button
-          onClick={() => setTab('advanced')}
-          className={cn(
-            'px-4 py-2 text-sm font-medium transition-colors',
-            tab === 'advanced' ? 'bg-zinc-800 text-white' : 'bg-white text-zinc-500 hover:bg-zinc-50'
-          )}
-        >
-          Advanced
-        </button>
+        {([
+          ['basic', 'Basic'],
+          ['advanced', 'Advanced'],
+          ['perfect', 'Pixel Perfect'],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={cn(
+              'px-4 py-2 text-sm font-medium transition-colors',
+              tab === id ? 'bg-zinc-800 text-white' : 'bg-white text-zinc-500 hover:bg-zinc-50'
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {tab === 'basic' ? <BasicPixelart /> : <AdvancedPixelart />}
+      {tab === 'basic' ? <BasicPixelart /> : tab === 'advanced' ? <AdvancedPixelart /> : <PixelPerfect />}
     </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Pixel Perfect Tab — clean up AI / blurry / irregular pixel art
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CHECKER = {
+  backgroundImage: 'repeating-conic-gradient(#e4e4e7 0% 25%, #f4f4f5 0% 50%)',
+  backgroundSize: '12px 12px',
+}
+
+function imageToData(img: HTMLImageElement): ImageData {
+  const c = document.createElement('canvas')
+  c.width = img.naturalWidth; c.height = img.naturalHeight
+  const ctx = c.getContext('2d')!
+  ctx.drawImage(img, 0, 0)
+  return ctx.getImageData(0, 0, c.width, c.height)
+}
+
+function dataToCanvas(d: ImageData): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = d.width; c.height = d.height
+  c.getContext('2d')!.putImageData(d, 0, 0)
+  return c
+}
+
+function PixelPerfect() {
+  const [image, setImage] = useState<HTMLImageElement | null>(null)
+  const [fileName, setFileName] = useState('pixelart')
+  const [opts, setOpts] = useState<RestoreOptions>({ ...DEFAULT_RESTORE_OPTIONS })
+  const [autoSize, setAutoSize] = useState(true)
+  const [manualSize, setManualSize] = useState(8)
+  const [showGrid, setShowGrid] = useState(true)
+  const [result, setResult] = useState<RestoreResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const origRef = useRef<HTMLCanvasElement>(null)
+  const outRef = useRef<HTMLCanvasElement>(null)
+
+  const update = (partial: Partial<RestoreOptions>) => setOpts((p) => ({ ...p, ...partial }))
+
+  const handleFiles = async (files: File[]) => {
+    const file = files[0]
+    setFileName(file.name.replace(/\.[^.]+$/, '') || 'pixelart')
+    const img = await loadImage(await fileToDataURL(file))
+    setResult(null)
+    setAutoSize(true)
+    setImage(img)
+  }
+
+  // Run the restore (deferred a tick so the "processing" state can paint)
+  useEffect(() => {
+    if (!image) return
+    setBusy(true)
+    const t = setTimeout(() => {
+      const res = restorePixelArt(imageToData(image), { ...opts, cellSize: autoSize ? null : manualSize })
+      setResult(res)
+      if (autoSize) setManualSize(Math.round(res.cellSize * 10) / 10)
+      setBusy(false)
+    }, 30)
+    return () => clearTimeout(t)
+    // manualSize is only an input when autoSize is off
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image, opts, autoSize, autoSize ? 0 : manualSize])
+
+  // Original with detected grid overlay
+  useEffect(() => {
+    const c = origRef.current
+    if (!c || !image) return
+    c.width = image.naturalWidth; c.height = image.naturalHeight
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    if (showGrid && result) {
+      ctx.strokeStyle = 'rgba(236, 72, 153, 0.75)'
+      ctx.lineWidth = Math.max(1, image.naturalWidth / 600)
+      ctx.beginPath()
+      for (const x of result.xLines) { ctx.moveTo(x, 0); ctx.lineTo(x, c.height) }
+      for (const y of result.yLines) { ctx.moveTo(0, y); ctx.lineTo(c.width, y) }
+      ctx.stroke()
+    }
+  }, [image, result, showGrid])
+
+  // Result preview
+  useEffect(() => {
+    const c = outRef.current
+    if (!c || !result) return
+    c.width = result.scaled.width; c.height = result.scaled.height
+    c.getContext('2d')!.putImageData(result.scaled, 0, 0)
+  }, [result])
+
+  const download = async (which: 'small' | 'scaled') => {
+    if (!result) return
+    const d = which === 'small' ? result.small : result.scaled
+    const blob = await canvasToBlob(dataToCanvas(d))
+    downloadBlob(blob, which === 'small'
+      ? `${fileName}_${d.width}x${d.height}.png`
+      : `${fileName}_${result.small.width}x${result.small.height}_x${opts.outputScale}.png`)
+  }
+
+  return (
+    <>
+      <FileDropzone onFiles={handleFiles} accept="image/*" label="Drop AI-generated or blurry pixel art" description="The real pixel grid is detected automatically and every pixel is snapped to it" />
+
+      {image && (
+        <div className="grid grid-cols-[1fr_280px] gap-5">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="bg-white border border-zinc-200 rounded-lg p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-medium text-zinc-500">Original ({image.naturalWidth}×{image.naturalHeight})</p>
+                  <button onClick={() => setShowGrid(!showGrid)}
+                    className="flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-700 font-medium">
+                    {showGrid ? <EyeOff size={10} /> : <Eye size={10} />} Grid
+                  </button>
+                </div>
+                <div className="overflow-auto max-h-96 rounded" style={CHECKER}>
+                  <canvas ref={origRef} className="max-w-full" />
+                </div>
+              </div>
+              <div className="bg-white border border-zinc-200 rounded-lg p-3">
+                <p className="text-xs font-medium text-zinc-500 mb-2">
+                  Pixel Perfect {result && `(${result.small.width}×${result.small.height}, ${result.colorCount} colors)`}
+                  {busy && <Loader2 size={10} className="inline ml-1 animate-spin" />}
+                </p>
+                <div className="overflow-auto max-h-96 rounded" style={CHECKER}>
+                  <canvas ref={outRef} className="max-w-full" style={{ imageRendering: 'pixelated' }} />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button onClick={() => download('scaled')} size="sm" className="flex-1" disabled={!result}>
+                <Download size={14} /> Download (×{opts.outputScale})
+              </Button>
+              <Button onClick={() => download('small')} size="sm" variant="secondary" className="flex-1" disabled={!result}>
+                <Download size={14} /> Download (1:1 pixel)
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3 max-h-[calc(100vh-200px)] overflow-y-auto pr-1">
+            <div className="border border-zinc-200 rounded-lg p-3 space-y-2">
+              <p className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wide">Pixel Grid</p>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={autoSize} onChange={(e) => setAutoSize(e.target.checked)}
+                  className="accent-blue-600 rounded" />
+                <span className="text-xs font-medium text-zinc-600">Auto-detect pixel size</span>
+              </label>
+              <Slider label="Pixel size" displayValue={`${manualSize.toFixed(1)}px${autoSize ? ' (auto)' : ''}`}
+                min={2} max={64} step={0.1} value={manualSize} disabled={autoSize}
+                onChange={(e) => setManualSize(+(e.target as HTMLInputElement).value)} />
+              <p className="text-[10px] text-zinc-400 leading-snug">
+                Grid lines snap to the real edges, so uneven AI pixels are followed instead of cut. If the result
+                looks too big or small, turn auto off and nudge the size.
+              </p>
+            </div>
+
+            <div className="border border-zinc-200 rounded-lg p-3 space-y-2">
+              <p className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wide">Colors</p>
+              <Slider label="Max colors" displayValue={String(opts.maxColors)}
+                min={2} max={64} value={opts.maxColors}
+                onChange={(e) => update({ maxColors: +(e.target as HTMLInputElement).value })} />
+              <Slider label="Merge similar" displayValue={`ΔE ${opts.mergeThreshold}`}
+                min={0} max={30} value={opts.mergeThreshold}
+                onChange={(e) => update({ mergeThreshold: +(e.target as HTMLInputElement).value })} />
+            </div>
+
+            <div className="border border-zinc-200 rounded-lg p-3 space-y-2">
+              <p className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wide">Cleanup</p>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={opts.removeBackground} onChange={(e) => update({ removeBackground: e.target.checked })}
+                  className="accent-blue-600 rounded" />
+                <span className="text-xs font-medium text-zinc-600">Remove background</span>
+              </label>
+              {opts.removeBackground && (
+                <div className="pl-5">
+                  <Slider label="Tolerance" displayValue={String(opts.bgTolerance)}
+                    min={1} max={50} value={opts.bgTolerance}
+                    onChange={(e) => update({ bgTolerance: +(e.target as HTMLInputElement).value })} />
+                </div>
+              )}
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={opts.removeStrays} onChange={(e) => update({ removeStrays: e.target.checked })}
+                  className="accent-blue-600 rounded" />
+                <span className="text-xs font-medium text-zinc-600">Remove stray pixels</span>
+              </label>
+            </div>
+
+            <div className="border border-zinc-200 rounded-lg p-3 space-y-2">
+              <p className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wide">Output</p>
+              <Slider label="Upscale" displayValue={`×${opts.outputScale}`}
+                min={1} max={32} value={opts.outputScale}
+                onChange={(e) => update({ outputScale: +(e.target as HTMLInputElement).value })} />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

@@ -8,7 +8,6 @@ import {
   LayoutGrid,
   Box,
   FileType,
-  Map,
   Palette,
   Grid2X2,
   Film,
@@ -170,7 +169,6 @@ const defaultSections: Section[] = [
     title: 'World',
     tools: [
       { path: '/tileset-generator', label: 'Tileset Generator', icon: LayoutGrid },
-      { path: '/map-generator', label: 'Map Generator', icon: Map },
       { path: '/level-editor', label: 'Level Editor', icon: MapPinned },
     ],
   },

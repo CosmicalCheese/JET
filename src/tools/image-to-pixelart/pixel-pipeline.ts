@@ -196,7 +196,7 @@ export function applyColorGrading(imgData: ImageData, brightness: number, contra
 // Palette Generation (Median Cut)
 // ---------------------------------------------------------------------------
 
-function medianCut(pixels: [number, number, number][], maxColors: number): [number, number, number][] {
+export function medianCut(pixels: [number, number, number][], maxColors: number): [number, number, number][] {
   if (pixels.length === 0) return [[0, 0, 0]]
   let sampled = pixels
   if (pixels.length > 10000) {

@@ -7,7 +7,6 @@ import { SpritesheetCompilerPage } from './tools/spritesheet-compiler/Spriteshee
 import { TilesetGeneratorPage } from './tools/tileset-generator/TilesetGeneratorPage'
 import { Spritesheet3DPage } from './tools/spritesheet-3d/Spritesheet3DPage'
 import { FormatConverterPage } from './tools/format-converter/FormatConverterPage'
-import { MapGeneratorPage } from './tools/map-generator/MapGeneratorPage'
 import { ImageToPixelartPage } from './tools/image-to-pixelart/ImageToPixelartPage'
 import { SpriteToGifPage } from './tools/sprite-to-gif/SpriteToGifPage'
 import { AtlasPackPage } from './tools/atlas-pack/AtlasPackPage'
@@ -83,7 +82,6 @@ export const router = createBrowserRouter([
       { path: 'font-pack', element: <FontPackPage /> },
       { path: 'tile-pack', element: <TilePackPage /> },
       { path: 'tileset-generator', element: <TilesetGeneratorPage /> },
-      { path: 'map-generator', element: <MapGeneratorPage /> },
       { path: 'level-editor', element: <LevelEditorPage /> },
       { path: 'probability', element: <Navigate to="/probability/binomial" replace /> },
       { path: 'probability/:distType', element: <ProbabilityPage /> },

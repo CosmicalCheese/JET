@@ -64,8 +64,6 @@ export function CreditsPage() {
           <p><span className="font-medium text-zinc-700">xBR</span> — Hyllian's pixel scaling filter (Pixel Upscaler)</p>
           <p><span className="font-medium text-zinc-700">Floyd-Steinberg Dithering</span> — Error diffusion for color reduction (Image to Pixel Art)</p>
           <p><span className="font-medium text-zinc-700">Median Cut</span> — Color quantization for palette extraction (Color Extractor)</p>
-          <p><span className="font-medium text-zinc-700">Perlin Noise</span> — Procedural terrain/overworld generation (Map Generator)</p>
-          <p><span className="font-medium text-zinc-700">BSP Dungeon Generation</span> — Binary space partitioning for room placement (Map Generator)</p>
           <p><span className="font-medium text-zinc-700">LZW Compression</span> — GIF encoding with variable-length codes (Sprite to GIF)</p>
           <p><span className="font-medium text-zinc-700">ICO/ICNS Encoding</span> — Multi-resolution icon file generation (Format Converter)</p>
           <p><span className="font-medium text-zinc-700">Simplex Noise</span> — Improved gradient noise by Ken Perlin (Noise Generator)</p>

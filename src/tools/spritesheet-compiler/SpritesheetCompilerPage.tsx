@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { FileDropzone } from '../../components/ui/FileDropzone'
 import { Button } from '../../components/ui/Button'
-import { Download, Trash2, Loader2 } from 'lucide-react'
+import { Download, Trash2, Loader2, Upload, RotateCcw, Eraser, Plus, Minus } from 'lucide-react'
 import { fileToDataURL, loadImage, downloadBlob, canvasToBlob } from '../../lib/utils'
 import { HitboxEditorContent } from '../hitbox-editor/HitboxEditorPage'
 import JSZip from 'jszip'
 
-type Mode = 'compile' | 'decompile' | 'hitbox'
+type Mode = 'compile' | 'decompile' | 'replace' | 'hitbox'
 
 interface SpriteFrame {
   id: string
@@ -21,11 +21,11 @@ export function SpritesheetCompilerPage() {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-zinc-900">Spritesheet Compiler</h2>
-        <p className="text-sm text-zinc-500 mt-2">Compile sprites into a sheet or decompile a sheet into frames</p>
+        <p className="text-sm text-zinc-500 mt-2">Compile sprites into a sheet, decompile a sheet into frames, or replace and reorder frames in an existing sheet</p>
       </div>
 
       <div className="flex gap-1 bg-zinc-100 rounded-lg p-1 w-fit">
-        {(['compile', 'decompile', 'hitbox'] as const).map((m) => (
+        {(['compile', 'decompile', 'replace', 'hitbox'] as const).map((m) => (
           <button
             key={m}
             onClick={() => setMode(m)}
@@ -35,13 +35,14 @@ export function SpritesheetCompilerPage() {
                 : 'text-zinc-500 hover:text-zinc-700'
             }`}
           >
-            {m === 'compile' ? 'Compile' : m === 'decompile' ? 'Decompile' : 'Hitbox'}
+            {m === 'compile' ? 'Compile' : m === 'decompile' ? 'Decompile' : m === 'replace' ? 'Replace' : 'Hitbox'}
           </button>
         ))}
       </div>
 
       {mode === 'compile' && <CompileView />}
       {mode === 'decompile' && <DecompileView />}
+      {mode === 'replace' && <ReplaceView />}
       {mode === 'hitbox' && <HitboxEditorContent />}
     </div>
   )
@@ -545,6 +546,390 @@ function DecompileView() {
                 : `Will export ${[...selectedCols].length} column strip${[...selectedCols].length !== 1 ? 's' : ''} (${[...selectedRows].length} rows each)`
               }
             </p>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Replace: overwrite / reorder frames of an existing spritesheet
+// ═══════════════════════════════════════════════════════════════════════════
+
+type Slot =
+  | { kind: 'orig'; index: number }
+  | { kind: 'img'; image: HTMLImageElement; name: string }
+  | { kind: 'empty' }
+
+type FitMode = 'center' | 'topleft' | 'bottom' | 'fit' | 'stretch'
+
+function drawSlot(
+  ctx: CanvasRenderingContext2D,
+  slot: Slot,
+  sheet: HTMLImageElement,
+  srcCols: number,
+  fw: number,
+  fh: number,
+  dx: number,
+  dy: number,
+  fit: FitMode,
+) {
+  if (slot.kind === 'empty') return
+  if (slot.kind === 'orig') {
+    const sx = (slot.index % srcCols) * fw
+    const sy = Math.floor(slot.index / srcCols) * fh
+    ctx.drawImage(sheet, sx, sy, fw, fh, dx, dy, fw, fh)
+    return
+  }
+  const img = slot.image
+  const iw = img.naturalWidth, ih = img.naturalHeight
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(dx, dy, fw, fh)
+  ctx.clip()
+  if (fit === 'stretch') {
+    ctx.drawImage(img, dx, dy, fw, fh)
+  } else if (fit === 'fit') {
+    const s = Math.min(fw / iw, fh / ih)
+    const w = iw * s, h = ih * s
+    ctx.drawImage(img, dx + (fw - w) / 2, dy + (fh - h) / 2, w, h)
+  } else if (fit === 'topleft') {
+    ctx.drawImage(img, dx, dy)
+  } else if (fit === 'bottom') {
+    ctx.drawImage(img, dx + Math.floor((fw - iw) / 2), dy + fh - ih)
+  } else {
+    ctx.drawImage(img, dx + Math.floor((fw - iw) / 2), dy + Math.floor((fh - ih) / 2))
+  }
+  ctx.restore()
+}
+
+function SlotThumb({ slot, sheet, srcCols, fw, fh, fit }: {
+  slot: Slot; sheet: HTMLImageElement; srcCols: number; fw: number; fh: number; fit: FitMode
+}) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const c = ref.current
+    if (!c) return
+    c.width = fw; c.height = fh
+    const ctx = c.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, fw, fh)
+    drawSlot(ctx, slot, sheet, srcCols, fw, fh, 0, 0, fit)
+  }, [slot, sheet, srcCols, fw, fh, fit])
+  return <canvas ref={ref} className="w-full h-full object-contain pointer-events-none" style={{ imageRendering: 'pixelated' }} />
+}
+
+function ReplaceView() {
+  const [sheet, setSheet] = useState<HTMLImageElement | null>(null)
+  const [sheetName, setSheetName] = useState('spritesheet')
+  const [sizeMode, setSizeMode] = useState<'size' | 'grid'>('size')
+  const [frameW, setFrameW] = useState(32)
+  const [frameH, setFrameH] = useState(32)
+  const [gridCols, setGridCols] = useState(4)
+  const [gridRows, setGridRows] = useState(4)
+  const [extraRows, setExtraRows] = useState(0)
+  const [slots, setSlots] = useState<Slot[]>([])
+  const [selected, setSelected] = useState<number | null>(null)
+  const [dragIdx, setDragIdx] = useState<number | null>(null)
+  const [dropIdx, setDropIdx] = useState<number | null>(null)
+  const [dragMode, setDragMode] = useState<'swap' | 'insert'>('swap')
+  const [fit, setFit] = useState<FitMode>('center')
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const fw = sheet ? (sizeMode === 'size' ? frameW : Math.max(1, Math.floor(sheet.naturalWidth / gridCols))) : frameW
+  const fh = sheet ? (sizeMode === 'size' ? frameH : Math.max(1, Math.floor(sheet.naturalHeight / gridRows))) : frameH
+  const srcCols = sheet ? Math.max(1, Math.floor(sheet.naturalWidth / fw)) : 1
+  const srcRows = sheet ? Math.max(1, Math.floor(sheet.naturalHeight / fh)) : 1
+  const cols = srcCols
+  const rows = srcRows + extraRows
+  const total = cols * rows
+
+  // Rebuild the slot list whenever the grid geometry changes
+  useEffect(() => {
+    if (!sheet) return
+    setSlots(Array.from({ length: srcCols * (srcRows + extraRows) }, (_, i): Slot =>
+      i < srcCols * srcRows ? { kind: 'orig', index: i } : { kind: 'empty' }))
+    setSelected(null)
+    // extraRows is handled separately below so adding rows keeps edits
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, srcCols, srcRows])
+
+  // Adding / removing extra rows keeps existing edits
+  useEffect(() => {
+    setSlots((prev) => {
+      if (!prev.length || prev.length === total) return prev
+      if (prev.length > total) return prev.slice(0, total)
+      return [...prev, ...Array.from({ length: total - prev.length }, (): Slot => ({ kind: 'empty' }))]
+    })
+  }, [total])
+
+  const handleSheet = async (files: File[]) => {
+    const file = files[0]
+    setSheetName(file.name.replace(/\.[^.]+$/, '') || 'spritesheet')
+    const img = await loadImage(await fileToDataURL(file))
+    setExtraRows(0)
+    setSheet(img)
+  }
+
+  const loadFiles = async (files: File[]): Promise<Slot[]> => {
+    const out: Slot[] = []
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue
+      const img = await loadImage(await fileToDataURL(f))
+      out.push({ kind: 'img', image: img, name: f.name })
+    }
+    return out
+  }
+
+  /** Place images into consecutive slots starting at `start`, growing the sheet if needed */
+  const placeImages = (start: number, imgs: Slot[]) => {
+    if (!imgs.length) return
+    const needed = start + imgs.length
+    if (needed > total) setExtraRows((r) => r + Math.ceil((needed - total) / cols))
+    setSlots((prev) => {
+      const next = [...prev]
+      while (next.length < needed) next.push({ kind: 'empty' })
+      imgs.forEach((s, k) => { next[start + k] = s })
+      return next
+    })
+    setSelected(start)
+  }
+
+  const handleReplaceInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    if (selected === null) return
+    placeImages(selected, await loadFiles(files))
+  }
+
+  const moveSlot = (from: number, to: number) => {
+    if (from === to) return
+    setSlots((prev) => {
+      const next = [...prev]
+      if (dragMode === 'swap') {
+        [next[from], next[to]] = [next[to], next[from]]
+      } else {
+        const [m] = next.splice(from, 1)
+        next.splice(to, 0, m)
+      }
+      return next
+    })
+    setSelected(to)
+  }
+
+  const setSlot = (i: number, s: Slot) => setSlots((prev) => prev.map((p, k) => (k === i ? s : p)))
+  const resetAll = () => {
+    setSlots((prev) => prev.map((_, i): Slot => (i < srcCols * srcRows ? { kind: 'orig', index: i } : { kind: 'empty' })))
+  }
+
+  const changed = slots.filter((s, i) => !(s.kind === 'orig' && s.index === i) && !(s.kind === 'empty' && i >= srcCols * srcRows)).length
+
+  // Final sheet
+  useEffect(() => {
+    const c = canvasRef.current
+    if (!c || !sheet || !slots.length) return
+    c.width = cols * fw
+    c.height = rows * fh
+    const ctx = c.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, c.width, c.height)
+    slots.forEach((s, i) => drawSlot(ctx, s, sheet, srcCols, fw, fh, (i % cols) * fw, Math.floor(i / cols) * fh, fit))
+    if (selected !== null && selected < slots.length) {
+      ctx.strokeStyle = 'rgba(59,130,246,0.9)'
+      ctx.lineWidth = Math.max(1, Math.round(fw / 32))
+      ctx.strokeRect((selected % cols) * fw + 0.5, Math.floor(selected / cols) * fh + 0.5, fw - 1, fh - 1)
+    }
+  }, [slots, sheet, cols, rows, fw, fh, srcCols, fit, selected])
+
+  const handleDownload = async () => {
+    if (!sheet) return
+    const c = document.createElement('canvas')
+    c.width = cols * fw; c.height = rows * fh
+    const ctx = c.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    slots.forEach((s, i) => drawSlot(ctx, s, sheet, srcCols, fw, fh, (i % cols) * fw, Math.floor(i / cols) * fh, fit))
+    downloadBlob(await canvasToBlob(c), `${sheetName}_edited.png`)
+  }
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const c = e.currentTarget
+    const r = c.getBoundingClientRect()
+    const x = ((e.clientX - r.left) / r.width) * c.width
+    const y = ((e.clientY - r.top) / r.height) * c.height
+    const i = Math.floor(y / fh) * cols + Math.floor(x / fw)
+    if (i >= 0 && i < total) setSelected(i)
+  }
+
+  const numInput = (value: number, onChange: (v: number) => void, label: string) => (
+    <label className="space-y-1">
+      <span className="text-xs font-medium text-zinc-600">{label}</span>
+      <input type="number" min={1} value={value}
+        onChange={(e) => onChange(Math.max(1, Number(e.target.value) || 1))}
+        className="w-20 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm block" />
+    </label>
+  )
+
+  const sel = selected !== null ? slots[selected] : undefined
+
+  return (
+    <div className="space-y-4">
+      <FileDropzone
+        onFiles={handleSheet}
+        accept="image/*"
+        label="Drop the spritesheet you want to edit"
+        description="Then set the frame size, and replace or reorder frames"
+      />
+
+      {sheet && (
+        <>
+          <div className="bg-white border border-zinc-200 rounded-lg p-4 space-y-3">
+            <div className="flex gap-4 items-center">
+              <label className="text-xs font-medium text-zinc-600 flex items-center gap-2">
+                <input type="radio" checked={sizeMode === 'size'} onChange={() => setSizeMode('size')} className="accent-blue-600" />
+                By Frame Size
+              </label>
+              <label className="text-xs font-medium text-zinc-600 flex items-center gap-2">
+                <input type="radio" checked={sizeMode === 'grid'} onChange={() => setSizeMode('grid')} className="accent-blue-600" />
+                By Grid (Rows/Cols)
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-4 items-end">
+              {sizeMode === 'size' ? (
+                <>
+                  {numInput(frameW, setFrameW, 'Frame Width')}
+                  {numInput(frameH, setFrameH, 'Frame Height')}
+                </>
+              ) : (
+                <>
+                  {numInput(gridCols, setGridCols, 'Columns')}
+                  {numInput(gridRows, setGridRows, 'Rows')}
+                </>
+              )}
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-zinc-600">Extra rows</span>
+                <div className="flex items-center gap-1">
+                  <button onClick={() => setExtraRows((r) => Math.max(0, r - 1))}
+                    className="w-7 h-7 rounded border border-zinc-200 flex items-center justify-center text-zinc-500 hover:bg-zinc-50"><Minus size={12} /></button>
+                  <span className="w-6 text-center text-sm">{extraRows}</span>
+                  <button onClick={() => setExtraRows((r) => r + 1)}
+                    className="w-7 h-7 rounded border border-zinc-200 flex items-center justify-center text-zinc-500 hover:bg-zinc-50"><Plus size={12} /></button>
+                </div>
+              </div>
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-zinc-600">New images</span>
+                <select value={fit} onChange={(e) => setFit(e.target.value as FitMode)}
+                  className="rounded-lg border border-zinc-200 px-2 py-1.5 text-sm block">
+                  <option value="center">Center (keep size)</option>
+                  <option value="bottom">Bottom-center (keep size)</option>
+                  <option value="topleft">Top-left (keep size)</option>
+                  <option value="fit">Scale to fit</option>
+                  <option value="stretch">Stretch</option>
+                </select>
+              </label>
+            </div>
+            <p className="text-xs text-zinc-500">
+              Sheet {sheet.naturalWidth}×{sheet.naturalHeight} → {cols}×{rows} frames of {fw}×{fh}px
+              {changed > 0 && <span className="text-blue-600 font-medium"> — {changed} frame{changed !== 1 ? 's' : ''} changed</span>}
+            </p>
+          </div>
+
+          {/* Frame grid */}
+          <div className="bg-white border border-zinc-200 rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold text-zinc-700 uppercase tracking-wide">Frames</p>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-zinc-500">Drag to</span>
+                <div className="flex rounded-lg border border-zinc-200 overflow-hidden">
+                  {(['swap', 'insert'] as const).map((m) => (
+                    <button key={m} onClick={() => setDragMode(m)}
+                      className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        dragMode === m ? 'bg-blue-600 text-white' : 'bg-white text-zinc-500 hover:bg-zinc-50'}`}>
+                      {m === 'swap' ? 'Swap' : 'Move & shift'}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={resetAll} className="text-[11px] text-zinc-500 hover:text-zinc-700 flex items-center gap-1">
+                  <RotateCcw size={11} /> Reset all
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-zinc-400">
+              Click a frame to select it · drag frames to reorder · drop image files from your computer onto a frame to replace it
+              (several files fill the following frames)
+            </p>
+
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 64px))` }}>
+              {slots.map((s, i) => (
+                <div
+                  key={i}
+                  draggable
+                  onClick={() => setSelected(i)}
+                  onDragStart={(e) => { setDragIdx(i); e.dataTransfer.effectAllowed = 'move' }}
+                  onDragOver={(e) => { e.preventDefault(); setDropIdx(i) }}
+                  onDragLeave={() => setDropIdx((d) => (d === i ? null : d))}
+                  onDragEnd={() => { setDragIdx(null); setDropIdx(null) }}
+                  onDrop={async (e) => {
+                    e.preventDefault()
+                    const files = Array.from(e.dataTransfer.files)
+                    const from = dragIdx
+                    setDragIdx(null); setDropIdx(null)
+                    if (files.length) placeImages(i, await loadFiles(files))
+                    else if (from !== null) moveSlot(from, i)
+                  }}
+                  title={s.kind === 'img' ? s.name : s.kind === 'orig' ? `Original frame ${s.index + 1}` : 'Empty'}
+                  className={`relative aspect-square rounded border cursor-grab active:cursor-grabbing transition-all ${
+                    selected === i ? 'border-blue-500 ring-2 ring-blue-300' : s.kind === 'img' ? 'border-emerald-400' : 'border-zinc-200'
+                  } ${dragIdx === i ? 'opacity-40 scale-95' : ''} ${
+                    dropIdx === i && dragIdx !== i ? 'ring-2 ring-blue-400 ring-offset-1' : ''}`}
+                  style={{ backgroundImage: 'repeating-conic-gradient(#e4e4e7 0% 25%, #f4f4f5 0% 50%)', backgroundSize: '8px 8px' }}
+                >
+                  <SlotThumb slot={s} sheet={sheet} srcCols={srcCols} fw={fw} fh={fh} fit={fit} />
+                  <span className="absolute bottom-0 left-0 bg-black/50 text-white text-[8px] px-1 rounded-tr leading-tight">{i + 1}</span>
+                  {s.kind === 'orig' && s.index !== i && (
+                    <span className="absolute top-0 right-0 bg-amber-500 text-white text-[8px] px-1 rounded-bl leading-tight">←{s.index + 1}</span>
+                  )}
+                  {s.kind === 'img' && (
+                    <span className="absolute top-0 right-0 bg-emerald-500 text-white text-[8px] px-1 rounded-bl leading-tight">new</span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {selected !== null && sel && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100">
+                <span className="text-xs text-zinc-600 font-medium">Frame {selected + 1}:</span>
+                <Button size="sm" onClick={() => fileRef.current?.click()}>
+                  <Upload size={12} /> Replace with image…
+                </Button>
+                {selected < srcCols * srcRows && !(sel.kind === 'orig' && sel.index === selected) && (
+                  <Button size="sm" variant="secondary" onClick={() => setSlot(selected, { kind: 'orig', index: selected })}>
+                    <RotateCcw size={12} /> Restore original
+                  </Button>
+                )}
+                {sel.kind !== 'empty' && (
+                  <Button size="sm" variant="secondary" onClick={() => setSlot(selected, { kind: 'empty' })}>
+                    <Eraser size={12} /> Clear
+                  </Button>
+                )}
+                <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleReplaceInput} />
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white border border-zinc-200 rounded-lg p-4">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs font-medium text-zinc-500">Result ({cols * fw}×{rows * fh})</p>
+              <Button onClick={handleDownload} size="sm">
+                <Download size={12} /> Download PNG
+              </Button>
+            </div>
+            <div className="overflow-auto max-h-[28rem] rounded p-2 flex items-center justify-center"
+              style={{ backgroundImage: 'repeating-conic-gradient(#e4e4e7 0% 25%, #f4f4f5 0% 50%)', backgroundSize: '12px 12px' }}>
+              <canvas ref={canvasRef} onClick={handleCanvasClick} className="max-w-full cursor-pointer" style={{ imageRendering: 'pixelated', minWidth: Math.min(cols * fw * 2, 480) }} />
+            </div>
           </div>
         </>
       )}
