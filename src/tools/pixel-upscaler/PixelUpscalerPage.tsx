@@ -129,7 +129,7 @@ export function PixelUpscalerPage() {
               <p className="text-xs font-medium text-zinc-500 mb-2">
                 Original ({srcImage.width}x{srcImage.height})
               </p>
-              <div className="overflow-auto max-h-80 bg-zinc-100 rounded flex items-center justify-center p-2"
+              <div className="overflow-auto max-h-80 bg-zinc-100 rounded flex items-center-safe justify-center-safe p-2"
                 style={{ imageRendering: 'pixelated' }}>
                 <canvas ref={srcCanvasRef} className="max-w-full" style={{ imageRendering: 'pixelated' }} />
               </div>
@@ -141,7 +141,7 @@ export function PixelUpscalerPage() {
                   <Download size={12} /> Save
                 </Button>
               </div>
-              <div className="overflow-auto max-h-80 bg-zinc-100 rounded flex items-center justify-center p-2"
+              <div className="overflow-auto max-h-80 bg-zinc-100 rounded flex items-center-safe justify-center-safe p-2"
                 style={{ imageRendering: 'pixelated' }}>
                 <canvas ref={dstCanvasRef} className="max-w-full" style={{ imageRendering: 'pixelated' }} />
               </div>

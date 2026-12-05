@@ -304,7 +304,7 @@ export function TilesetGeneratorPage() {
                     </Button>
                   </div>
                 </div>
-                <div className="overflow-auto max-h-96 bg-zinc-100 rounded p-2 flex items-center justify-center"
+                <div className="overflow-auto max-h-96 bg-zinc-100 rounded p-2 flex items-center-safe justify-center-safe"
                   style={{ backgroundImage: 'repeating-conic-gradient(#d4d4d8 0% 25%, transparent 0% 50%)', backgroundSize: '16px 16px' }}>
                   <canvas ref={canvasRef} className="max-w-full" style={{ imageRendering: 'pixelated' }} />
                 </div>
@@ -427,7 +427,7 @@ export function TilesetGeneratorPage() {
                 </div>
               </div>
               <div
-                className="overflow-auto max-h-96 bg-zinc-100 rounded p-2 flex items-center justify-center"
+                className="overflow-auto max-h-96 bg-zinc-100 rounded p-2 flex items-center-safe justify-center-safe"
                 style={{
                   backgroundImage: 'repeating-conic-gradient(#d4d4d8 0% 25%, transparent 0% 50%)',
                   backgroundSize: '16px 16px',

@@ -441,7 +441,7 @@ export function ImageUpscalerPage() {
                 <p className="text-xs font-medium text-zinc-500 mb-2">
                   Original ({singleItem.srcImage.width}x{singleItem.srcImage.height})
                 </p>
-                <div className="overflow-auto max-h-96 bg-zinc-100 rounded flex items-center justify-center p-2">
+                <div className="overflow-auto max-h-96 bg-zinc-100 rounded flex items-center-safe justify-center-safe p-2">
                   <canvas ref={srcCanvasRef} className="max-w-full" />
                 </div>
               </div>
@@ -456,7 +456,7 @@ export function ImageUpscalerPage() {
                     </Button>
                   )}
                 </div>
-                <div className="overflow-auto max-h-96 bg-zinc-100 rounded flex items-center justify-center p-2">
+                <div className="overflow-auto max-h-96 bg-zinc-100 rounded flex items-center-safe justify-center-safe p-2">
                   <canvas ref={dstCanvasRef} className={singleItem.status === 'done' ? 'max-w-full' : 'hidden'} />
                   {singleItem.status !== 'done' && (
                     <p className="text-xs text-zinc-400 py-8">Click Upscale to see result</p>

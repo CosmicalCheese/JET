@@ -195,7 +195,7 @@ function CompileView() {
                 <Download size={12} /> Download PNG
               </Button>
             </div>
-            <div className="overflow-auto max-h-96 bg-zinc-100 rounded p-2 flex items-center justify-center">
+            <div className="overflow-auto max-h-96 bg-zinc-100 rounded p-2 flex items-center-safe justify-center-safe">
               <canvas ref={canvasRef} className="max-w-full" style={{ imageRendering: 'pixelated' }} />
             </div>
           </div>
@@ -926,7 +926,7 @@ function ReplaceView() {
                 <Download size={12} /> Download PNG
               </Button>
             </div>
-            <div className="overflow-auto max-h-[28rem] rounded p-2 flex items-center justify-center"
+            <div className="overflow-auto max-h-[28rem] rounded p-2 flex items-center-safe justify-center-safe"
               style={{ backgroundImage: 'repeating-conic-gradient(#e4e4e7 0% 25%, #f4f4f5 0% 50%)', backgroundSize: '12px 12px' }}>
               <canvas ref={canvasRef} onClick={handleCanvasClick} className="max-w-full cursor-pointer" style={{ imageRendering: 'pixelated', minWidth: Math.min(cols * fw * 2, 480) }} />
             </div>
