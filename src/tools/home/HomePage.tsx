@@ -20,6 +20,7 @@ import {
   Zap,
   Video,
   AudioWaveform,
+  Music,
   Play,
   MapPinned,
 
@@ -56,6 +57,7 @@ const sections: { title: string; description: string; tools: ToolCard[] }[] = [
       { path: '/format-converter', label: 'Format Converter', description: 'Universal file converter — images, video, audio', icon: FileType, color: 'blue' },
       { path: '/video-to-gif', label: 'Video to GIF', description: 'Convert video clips to animated GIFs', icon: Video, color: 'indigo' },
       { path: '/audio-waveform', label: 'Audio Waveform', description: 'Visualize audio as waveform images', icon: AudioWaveform, color: 'sky' },
+      { path: '/audio-to-midi', label: 'Audio to MIDI', description: 'Transcribe audio into MIDI notes', icon: Music, color: 'violet' },
 
     ],
   },

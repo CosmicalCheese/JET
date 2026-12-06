@@ -34,6 +34,7 @@ import {
   MapPinned,
   Zap,
   AudioWaveform,
+  Music,
   ChevronRight,
   GripVertical,
   Eye,
@@ -128,6 +129,7 @@ const defaultSections: Section[] = [
       { path: '/format-converter', label: 'Format Converter', icon: FileType },
       { path: '/video-to-gif', label: 'Video to GIF', icon: Video },
       { path: '/audio-waveform', label: 'Audio Waveform', icon: AudioWaveform },
+      { path: '/audio-to-midi', label: 'Audio to MIDI', icon: Music },
     ],
   },
   {

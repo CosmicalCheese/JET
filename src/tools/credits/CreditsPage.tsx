@@ -49,6 +49,8 @@ export function CreditsPage() {
           <LibCard name="Tailwind CSS v4" url="https://tailwindcss.com" description="Utility-first CSS" />
           <LibCard name="Three.js" url="https://threejs.org" description="3D rendering & model loading (FBX/GLTF)" />
           <LibCard name="FFmpeg.wasm" url="https://ffmpegwasm.netlify.app" description="Client-side video/audio conversion" />
+          <LibCard name="Basic Pitch" url="https://github.com/spotify/basic-pitch-ts" description="Audio-to-MIDI transcription model by Spotify (Apache-2.0)" />
+          <LibCard name="Tone.js MIDI" url="https://github.com/Tonejs/Midi" description="MIDI file writing" />
           <LibCard name="JSZip" url="https://stuk.github.io/jszip" description="ZIP file generation in browser" />
           <LibCard name="Lucide" url="https://lucide.dev" description="Icon set" />
           <LibCard name="React Router" url="https://reactrouter.com" description="Client-side routing" />

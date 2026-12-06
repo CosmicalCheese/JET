@@ -30,6 +30,7 @@ JET is a collection of browser-based tools built for game developers, pixel arti
 | **Format Converter** | Universal file converter — images, video, audio, GIFs, ICO, ICNS, and more |
 | **Video to GIF** | Convert video clips (MP4, WebM, MOV) into animated GIFs with trim, FPS, and width controls |
 | **Audio Waveform** | Visualize audio files with waveform/frequency views, trim clips with FFmpeg, and export waveform PNGs |
+| **Audio to MIDI** | Transcribe audio (single instrument or voice works best) into MIDI with Spotify's Basic Pitch model; piano-roll preview, A/B playback against the original, quantize and export `.mid` |
 
 ### Image Tools
 | Tool | Description |

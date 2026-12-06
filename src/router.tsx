@@ -26,6 +26,7 @@ import { AudioWaveformPage } from './tools/audio-waveform/AudioWaveformPage'
 import { GlitchLabPage } from './tools/glitch-lab/GlitchLabPage'
 import { lazy, Suspense } from 'react'
 
+const AudioToMidiPage = lazy(() => import('./tools/audio-to-midi/AudioToMidiPage').then(m => ({ default: m.AudioToMidiPage })))
 const EarthboundBGPage = lazy(() => import('./tools/earthbound-bg/EarthboundBGPage').then(m => ({ default: m.EarthboundBGPage })))
 import { LinearRegressionPage } from './tools/regression/LinearRegressionPage'
 import { SamplingPage } from './tools/sampling/SamplingPage'
@@ -96,6 +97,7 @@ export const router = createBrowserRouter([
       { path: 'pipeline', element: <PipelinePage /> },
       { path: 'video-to-gif', element: <VideoToGifPage /> },
       { path: 'audio-waveform', element: <AudioWaveformPage /> },
+      { path: 'audio-to-midi', element: <Suspense fallback={<div className="p-8 text-zinc-500">Loading...</div>}><AudioToMidiPage /></Suspense> },
       { path: 'glitch-lab', element: <GlitchLabPage /> },
       { path: 'earthbound-bg', element: <Suspense fallback={<div className="p-8 text-zinc-500">Loading...</div>}><EarthboundBGPage /></Suspense> },
       { path: 'credits', element: <CreditsPage /> },

@@ -13,7 +13,9 @@
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
+    "@spotify/basic-pitch": "^1.0.1",
     "@tailwindcss/vite": "^4.2.2",
+    "@tonejs/midi": "^2.0.28",
     "algebrite": "^1.4.0",
     "clsx": "^2.1.1",
     "file-saver": "^2.0.5",
